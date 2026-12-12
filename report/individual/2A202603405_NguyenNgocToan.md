@@ -74,20 +74,33 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 
 ## 5. CP4 — Candidate và phát hành
 
-- Bạn sửa gì trong `v2.yaml`, nhắm vào điểm yếu nào ở CP2:
-- Metric v1 → v2 (bảng):
+`decide_and_record`: kiểm override **trước mọi side effect** (tên phải nằm trong `allowed_overrides`, `reason`/`ticket` là chuỗi không rỗng, kể cả không được toàn khoảng trắng) — sai thì `ValueError`, không register, không promote, không ghi audit; sau đó luôn `register` candidate; PASS → `promoted`, không PASS + override hợp lệ → `override-promoted` (dời nhãn), FAIL → `blocked`, INCONCLUSIVE → `paused` (không đụng production); ghi đúng 1 dòng audit đủ 15 trường `AUDIT_FIELDS`, `production_version_after` đọc lại từ registry sau khi xử lý. Test riêng: `tests/test_my_release.py` (paused, override-promoted, 4 kiểu override sai không ghi audit, đủ trường audit). `pytest -q`: 23 passed.
+
+- Bạn sửa gì trong `v2.yaml`, nhắm vào điểm yếu nào ở CP2: v1 yếu nhất ở **priority (55%)** rồi **escalate (60%)** vì prompt chỉ liệt kê giá trị (`priority là P1, P2 hoặc P3`, `escalate là true hoặc false`) mà không nói *khi nào*. v2 (`sha256:c47ba7946c2e1f43`) giữ nguyên model `logix-mini`, `temperature 0.2`, `max_tokens 256`, tool schema; chỉ thêm vào prompt:
+  - **Luật priority** từng mức: `P1:` trễ từ 6 ngày / hỏng-vỡ giá trị lớn hoặc cần gấp / dọa khiếu nại-báo chí; `P2:` trễ 2–5 ngày, sai/nhầm địa chỉ, hỏng giá trị nhỏ, chờ hoàn tiền; `P3:` trễ 1 ngày, câu hỏi chung. (Rút ra từ dữ liệu: T012 "hỏng mạch… cần xử lý gấp… báo chí" là P1; T002 "sai số nhà, bị giữ ở bưu cục" là P2; T022/T055 câu hỏi chung là P3.)
+  - **Luật escalate**: `escalate = true khi và chỉ khi priority là P1` — trong bộ dữ liệu mọi ticket escalate đều là P1.
+  - **2 ví dụ** input → JSON.
+- Metric v1 → v2 (cùng bộ `ds-36ada41118`, lần promote `rel-3a136a4c74`):
 
 | Metric | v1 | v2 |
 |---|---|---|
-| score | | |
-| category / priority / escalate | | |
-| p95 latency | | |
-| cost / item | | |
+| score | 70.0% | **90.0%** (+20 điểm) |
+| category / priority / escalate | 95% / 55% / 60% | 95% / **90%** / **85%** |
+| json_valid / tool_error | 95% / 0% | 95% / 0% |
+| p95 latency | 1073.5 ms | 1155 ms (×1.076) |
+| cost / item | $0.000064 | $0.000094 (×1.469) |
 
-- Đánh đổi cost/latency so với giới hạn trong policy:
-- Release `paused` (judge-timeout) và `promoted`: release id, đường dẫn evidence:
-- Link PR có check `eval-gate` xanh:
-- So sánh trace v1 và v2 trên cùng một ticket (trace id):
+- Đánh đổi cost/latency so với giới hạn trong policy: prompt dài hơn (~2× token đầu vào: trace T002 241 → 444 token) nên **cost/item tăng 46.9%** (ratio 1.469, giới hạn 2.0 → còn dư ~0.53) và **p95 tăng 7.6%** (ratio 1.076, giới hạn 1.3). Đổi +20 điểm score lấy +47% cost là đáng, nhưng đã dùng gần một nửa "ngân sách cost" của policy — lần sau muốn thêm ví dụ phải cân nhắc. `json_valid_rate` = 0.95 vừa chạm ngưỡng (1 ticket T049 JSON hỏng ở trường priority, cả v1 lẫn v2) — đây là rủi ro còn lại.
+- Release `paused` (judge-timeout) và `promoted` (audit `release/audit_log.jsonl`):
+  - `rel-7d36b378db` — `release --candidate release/bundles/v2.yaml --judge-timeout 0.3` → **INCONCLUSIVE → PAUSED** vì `judge_coverage = 0.85 < 0.9` ở cả hai phía (chỉ chấm 17/20). Đáng chú ý: trên 17 ticket đã chấm, v2 đạt 94.1% — nhìn rất đẹp nhưng gate vẫn không cho đi vì thiếu bằng chứng. Production giữ v1. [log](../../submission/evidence/cp4-release-paused.txt), report `submission/reports/rel-7d36b378db-*.json`.
+  - `rel-3a136a4c74` — `release --candidate release/bundles/v2.yaml` → **PASS → PROMOTED**, production v1 → v2. [log](../../submission/evidence/cp4-release-promoted.txt), report `submission/reports/rel-3a136a4c74-*.json`.
+- Link PR có check `eval-gate` xanh: https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/pull/1 ([ảnh PR](../../submission/evidence/cp4-pr-green.jpg)).
+  - Run [`48951584879`](https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/actions/runs/48951584879) trên nhánh PR (commit chỉ thêm `v2.yaml`): baseline **v1** vs candidate v2 → PASS, đủ 5 check ([ảnh](../../submission/evidence/cp4-ci-gate-v1-vs-v2.jpg)). Run này kích hoạt thủ công (`workflow_dispatch`) vì repo là fork nên GitHub tắt workflow cho tới khi bật Actions.
+  - Sau khi bật Actions, run `pull_request` [`48951847608`](https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/actions/runs/48951847608) xanh ([ảnh](../../submission/evidence/cp4-ci-gate-pr-run.jpg)). Lưu ý trung thực: lúc này nhánh PR đã chứa commit registry sau promote nên CI so v2 với v2 (score_drop 0). Bài học: CI phải chạy *trước* khi commit kết quả release — ở CP5 tôi mở PR hotfix trước rồi mới release.
+- So sánh trace v1 và v2 trên cùng một ticket (T002, lần promote `rel-3a136a4c74`):
+  - v1 [`f8d985640f02ec1b58fde7b5486c7784`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/f8d985640f02ec1b58fde7b5486c7784) ([ảnh](../../submission/evidence/cp4-trace-v1-T002.jpg)): priority **P3** (gold P2), `field_accuracy 0.67`, 241 token, $0.000065.
+  - v2 [`d9879b106e017ae8d2b0f68bbfc8eb0a`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/d9879b106e017ae8d2b0f68bbfc8eb0a) ([ảnh](../../submission/evidence/cp4-trace-v2-T002.jpg)): priority **P2** (đúng), `field_accuracy 1.00`, 444 token, $0.000095 — thấy trực tiếp cả cải thiện lẫn chi phí tăng trên cùng ticket.
+  - Chưa hoàn hảo: T012 trên v2 (trace `47155c2dae2d476c70af2da6086d8f40`) đã đúng P1 nhưng vẫn `escalate=false` (gold true).
 
 ## 6. CP5 — Báo cáo sự cố hotfix
 
