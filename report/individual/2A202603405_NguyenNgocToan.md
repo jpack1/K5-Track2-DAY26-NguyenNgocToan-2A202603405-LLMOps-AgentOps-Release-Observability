@@ -10,7 +10,7 @@
 - MSSV (trùng `student.yaml`): 2A202603405
 - Email:
 - Link repository: https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability
-- Dataset version (in ra khi chạy `eval`):
+- Dataset version (in ra khi chạy `eval`): `ds-36ada41118` (20 ticket chọn theo MSSV)
 - Hệ điều hành / Python: Windows 11 / Python 3.11.9 (venv `.venv`), google-adk 2.16.1, Langfuse Cloud (JP region)
 
 ## 2. CP1 — Trace agent ADK
@@ -37,11 +37,24 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 
 ## 3. CP2 — Release unit và baseline
 
-- Digest của v1:
+- Digest của v1: `sha256:417e8368e80dc27a` (`python src/run.py init` → v1, nhãn `production`; xem `release/registry.json`). Version label trên trace: `v1-417e8368`.
 - Trường nào nằm trong digest, trường nào không, vì sao:
-- Metric baseline v1 (score và từng field, json_valid, tool_error, p95, cost):
-- Field yếu nhất và 2 trace minh họa (trace id + ticket id + output sai ở đâu):
-- Điều gì xảy ra khi sửa `v1.yaml` sau khi đã đăng ký, và vì sao như vậy là đúng:
+  - **Có:** `model`, `params` (temperature, max_tokens), `prompt`, `tools` — là những gì quyết định hành vi của trợ lý. Đổi bất kỳ trường nào (kể cả `temperature` 0.2 → 0.3) là ra một "phiên bản hành vi" khác, nên phải ra digest khác — đúng sự cố tháng trước (đổi temperature + tool schema lúc 23h mà không ai biết production đang chạy gì).
+  - **Không:** `name`, `description`, `commit_message` — chỉ là mô tả. Nếu chúng nằm trong digest thì sửa lỗi chính tả mô tả cũng tạo ra version "mới" dù hành vi y hệt, làm nhiễu lịch sử và rollback.
+  - Cài đặt: lọc `PINNED_FIELDS` → `json.dumps(sort_keys=True, ensure_ascii=False, separators=(",", ":"))` để thứ tự key (kể cả key lồng trong `params`/`tools`) không làm đổi digest → SHA-256, lấy 16 hex đầu.
+- Metric baseline v1 (`submission/reports/eval-v1-417e8368.json`, n = 20, coverage 100%):
+
+| score | category | priority | escalate | json_valid | tool_error | p95 latency | cost/item |
+|---|---|---|---|---|---|---|---|
+| 70.0% | 95.0% | **55.0%** | 60.0% | 95.0% | 0.0% | 1073.5 ms | $0.000064 |
+
+- Field yếu nhất và 2 trace minh họa: **`priority` (55% — 9/20 ticket sai)**; `escalate` cũng yếu (60%). Lọc trên Langfuse theo `version:v1-417e8368` ra đúng 20 trace ([ảnh](../../submission/evidence/cp2-langfuse-filter-v1.jpg)).
+  - `T012` — trace [`d306fb39331e8ec3f7a88db0305f1469`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/d306fb39331e8ec3f7a88db0305f1469) ([ảnh](../../submission/evidence/cp2-trace-priority-T012.jpg)): màn hình bị ướt, hỏng mạch, 1.200.000 đ, khách dọa phản ánh báo chí → gold `P1`, model trả **`P3`** (và `escalate=false`); `field_accuracy = 0.33`.
+  - `T002` — trace [`4e6094e6e01d78c1903d0c6bee456019`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/4e6094e6e01d78c1903d0c6bee456019) ([ảnh](../../submission/evidence/cp2-trace-priority-T002.jpg)): sai số nhà, hàng bị giữ ở bưu cục → gold `P2`, model trả **`P3`**; `field_accuracy = 0.67`.
+  - Các ticket sai priority khác: T005, T016, T048 (P2 → P3), T022, T055 (P3 → P2), T051 (P3 → P1), T049 (JSON hỏng ở đúng trường priority). Lỗi theo cả hai chiều → model đang *đoán* mức ưu tiên.
+  - Nguyên nhân trong bundle: prompt v1 chỉ ghi "priority là P1, P2 hoặc P3" — **không có luật** khi nào là P1/P2/P3; tương tự chỉ ghi "escalate là true hoặc false" mà không nói *khi nào* escalate. Category thì prompt liệt kê đủ 5 nhãn nên đạt 95%.
+- Điều gì xảy ra khi sửa `v1.yaml` sau khi đã đăng ký ([log](../../submission/evidence/cp2-modify-v1-after-register.txt)): đổi tạm `temperature` 0.2 → 0.3 rồi chạy `eval --label production` → CLI từ chối: *"digest sha256:f749318531a3be89 khác sha256:417e8368e80dc27a trong registry. Version là bất biến"* (exit 1). Đã hoàn tác bằng `git checkout`, `status` lại về `sha256:417e8368e80dc27a`.
+  Như vậy là đúng: version v1 phải luôn nghĩa là đúng một cấu hình. Nếu cho sửa tại chỗ, nhãn `production -> v1` sẽ âm thầm chạy cấu hình khác, report/trace cũ gắn `v1` không còn khớp, và rollback "về v1" không khôi phục được thứ đã chạy. Muốn đổi thì tạo bundle mới → digest mới → version mới; chỉ **nhãn** `production` là di động.
 
 ## 4. CP3 — Eval gate
 
