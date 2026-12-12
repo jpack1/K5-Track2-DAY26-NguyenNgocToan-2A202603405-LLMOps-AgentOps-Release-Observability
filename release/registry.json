@@ -18,6 +18,15 @@
       "commit_message": "v2: thêm luật P1/P2/P3, luật escalate và ví dụ vào prompt để sửa priority (55%) và escalate (60%) yếu ở v1; giữ model logix-mini, temperature 0.2, tool schema",
       "created_at": "2026-12-12T08:17:06+00:00",
       "langfuse_version": 2
+    },
+    {
+      "version": 3,
+      "digest": "sha256:40f01f65f95d97ba",
+      "bundle_path": "release/bundles/v3-hotfix.yaml",
+      "model": "logix-pro",
+      "commit_message": "Nâng model để tăng chất lượng phân loại",
+      "created_at": "2026-12-12T08:27:09+00:00",
+      "langfuse_version": 3
     }
   ],
   "labels": {
@@ -37,6 +46,20 @@
       "to": 2,
       "at": "2026-12-12T08:17:12+00:00",
       "reason": "promoted rel-3a136a4c74"
+    },
+    {
+      "label": "production",
+      "from": 2,
+      "to": 3,
+      "at": "2026-12-12T08:27:14+00:00",
+      "reason": "override-promoted rel-89e9833614 (emergency-promotion-v1: Sales yêu cầu lên ngay tối nay để tăng chất lượng phân loại; gate FAIL vì p95 x1.75 và cost x16.8 / INC-2612)"
+    },
+    {
+      "label": "production",
+      "from": 3,
+      "to": 2,
+      "at": "2026-12-12T08:27:25+00:00",
+      "reason": "rollback: v3-hotfix (logix-pro) làm p95 x1.75 và cost x16.8 trên production; quay về v2 đã qua gate (INC-2612)"
     }
   ]
 }

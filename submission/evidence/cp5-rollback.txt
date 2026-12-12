@@ -1,0 +1,16 @@
+[15:27:23] $ python src/run.py rollback --to-version 2 --reason "v3-hotfix (logix-pro) làm p95 x1.75 và cost x16.8 trên production; quay về v2 đã qua gate" --ticket INC-2612
+Đã rollback: production -> v2 (release rel-77a3c9ebfa)
+thời gian lệnh rollback: 2.1 s
+
+$ python src/run.py status
+production -> v2 sha256:c47ba7946c2e1f43 (release/bundles/v2.yaml)
+  v1 sha256:417e8368e80dc27a logix-mini release/bundles/v1.yaml | v1 baseline production
+  v2 sha256:c47ba7946c2e1f43 logix-mini release/bundles/v2.yaml | v2: thêm luật P1/P2/P3, luật escalate và ví dụ vào prompt để sửa priority (55%) và escalate (60%) yếu ở v1; giữ model logix-mini, temperature 0.2, tool schema <- production
+  v3 sha256:40f01f65f95d97ba logix-pro  release/bundles/v3-hotfix.yaml | Nâng model để tăng chất lượng phân loại
+
+Audit gần nhất:
+  2026-12-12T08:17:06+00:00 rel-7d36b378db INCONCLUSIVE paused             v2 -> production v1
+  2026-12-12T08:17:12+00:00 rel-3a136a4c74 PASS         promoted           v2 -> production v2
+  2026-12-12T08:27:09+00:00 rel-304e06c63e FAIL         blocked            v3 -> production v2
+  2026-12-12T08:27:14+00:00 rel-89e9833614 FAIL         override-promoted  v3 -> production v3
+  2026-12-12T08:27:25+00:00 rel-77a3c9ebfa ROLLBACK     rolled-back        v2 -> production v2

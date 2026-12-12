@@ -104,14 +104,36 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 
 ## 6. CP5 — Báo cáo sự cố hotfix
 
-- **Timeline** (giờ, sự kiện, release id): hotfix → gate chặn → override → phát hiện regression → rollback:
-- **Thay đổi trong hotfix** (`diff` với v2):
-- **Nguyên nhân gốc** và chuỗi bằng chứng: trường bị đổi → biểu hiện trong trace (≥ 2 trace id) → check gate hỏng (giá trị so với ngưỡng):
-- **Nếu policy chỉ có ngưỡng tuyệt đối**, lỗi này có bị bắt không? (dẫn số):
-- **Override:** reason, ticket. Override nên được kiểm soát thế nào:
-- **Rollback:** lệnh, thời gian thực hiện, vì sao nhanh hơn rollback code:
-- **Phòng ngừa:** bạn sẽ đổi gì trong policy/quy trình:
-- Link PR có check `eval-gate` đỏ:
+- **Timeline** (12/12/2026, giờ GMT+7):
+
+| Giờ | Sự kiện | Release id / bằng chứng |
+|---|---|---|
+| 15:25 | `make-fault` sinh `release/bundles/v3-hotfix.yaml` từ production v2; commit message đồng nghiệp: *"Nâng model để tăng chất lượng phân loại"* | [log](../../submission/evidence/cp5-make-fault.txt) |
+| 15:26:00 | Mở PR #2 chỉ thêm `v3-hotfix.yaml` → workflow `eval-gate` chạy (15:26:03–15:26:26) → **đỏ**, không merge | [PR #2](https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/pull/2), [ảnh PR](../../submission/evidence/cp5-pr-red.jpg), [ảnh log CI](../../submission/evidence/cp5-ci-gate-fail.jpg) |
+| 15:27:03 | `release --candidate release/bundles/v3-hotfix.yaml` → gate **FAIL** → **BLOCKED**, production giữ v2 | `rel-304e06c63e` ([log](../../submission/evidence/cp5-release-blocked.txt)) |
+| 15:27:09 | Sales ép lên: `--override emergency-promotion-v1 --ticket INC-2612` → **OVERRIDE-PROMOTED**, production v2 → v3 | `rel-89e9833614` ([log](../../submission/evidence/cp5-release-override.txt)) |
+| 15:27:14 | Quan sát production: `eval --label production` trên v3 → p95 2020 ms, cost $0.001575/ticket; trace version `v3-40f01f65` trên Langfuse | [log](../../submission/evidence/cp5-eval-production-after-override.txt), `submission/reports/eval-v3-hotfix-40f01f65.json` |
+| 15:27:23 | `rollback --to-version 2 --ticket INC-2612` → production về v2 | `rel-77a3c9ebfa` ([log](../../submission/evidence/cp5-rollback.txt)) |
+
+- **Thay đổi trong hotfix** (`python src/run.py diff --a release/bundles/v2.yaml --b release/bundles/v3-hotfix.yaml`, [log](../../submission/evidence/cp5-diff-v2-v3.txt)): trường pinned khác **duy nhất** là `model`: `"logix-mini"` → `"logix-pro"` (digest `sha256:c47ba7946c2e1f43` → `sha256:40f01f65f95d97ba`). Prompt, params, tools giữ nguyên.
+- **Nguyên nhân gốc** và chuỗi bằng chứng: đồng nghiệp đổi sang model lớn `logix-pro` để "tăng chất lượng" mà không xét chi phí vận hành. Model này đúng hơn một chút nhưng chậm và đắt hơn nhiều.
+  1. *Trường bị đổi:* `model` (diff ở trên).
+  2. *Biểu hiện trong trace* — lọc Langfuse theo `version:v3-40f01f65` ra 20 trace ([ảnh](../../submission/evidence/cp5-langfuse-filter-v3.jpg)), mọi trace mang `model logix-pro`, `bundle_digest sha256:40f01f65f95d97ba`:
+     - T005 — [`5329ce7939a5090b398f1788969c9acb`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/5329ce7939a5090b398f1788969c9acb) ([ảnh](../../submission/evidence/cp5-trace-hotfix-1.jpg), [latency](../../submission/evidence/cp5-trace-hotfix-1-latency.png)): `latency_ms_simulated` **2030.3 ms** (v2 cùng ticket: 1169.7 ms, trace `b04fafc7b40ca6651a31367c5e7c9425`), cost **$0.00158** (v2: $0.000095) → ×16.6 cost cho cùng một câu trả lời đúng (`field_accuracy 1.00` ở cả hai).
+     - T016 — [`e66ca8c11da98b970dee691d8f5937da`](https://jp.cloud.langfuse.com/project/cmxk40s23009mad0khr80wpxw/traces/e66ca8c11da98b970dee691d8f5937da) ([ảnh](../../submission/evidence/cp5-trace-hotfix-2.jpg), [latency](../../submission/evidence/cp5-trace-hotfix-2-latency.png)): **2019.9 ms** (v2: 1154.7 ms, trace `f4611e7edb60003745ff765ce0ee385a`), cost **$0.001583** (v2: $0.000095).
+     - Token gần như không đổi (444–449 so với 444 ở v2) → chi phí tăng hoàn toàn do **đơn giá model** (logix-pro đắt hơn ~16×), latency tăng do model chậm hơn — không phải do prompt dài.
+  3. *Check gate hỏng* (`submission/reports/rel-304e06c63e-gate.json`): `p95_latency_ratio` = 2020/1155 = **1.749 > 1.3**; `cost_ratio` = 0.001575/0.000094 = **16.76 > 2.0**. Các check khác đạt: `json_valid_rate` 0.95 ≥ 0.95, `tool_error_rate` 0 ≤ 0.05, `score_drop` = **−0.033** (score *tăng* 90.0% → 93.3%, escalate 85 → 95%).
+- **Nếu policy chỉ có ngưỡng tuyệt đối**, lỗi này **không bị bắt**: hai ngưỡng tuyệt đối trong policy là `json_valid_rate ≥ 0.95` (v3 = 0.95, đạt) và `tool_error_rate ≤ 0.05` (v3 = 0, đạt) → gate sẽ PASS. Thậm chí nếu thêm ngưỡng tuyệt đối cho score (ví dụ ≥ 80%) thì v3 93.3% càng đạt. Hotfix này "tốt hơn" về chất lượng; nó chỉ hỏng khi **so với baseline**: chậm ×1.75 và đắt ×16.8 so với v2. Đây là lý do policy cần check tương đối cho latency/cost, không chỉ cho score.
+- **Override:** `--override emergency-promotion-v1 --reason "Sales yêu cầu lên ngay tối nay để tăng chất lượng phân loại; gate FAIL vì p95 x1.75 và cost x16.8" --ticket INC-2612`. Audit `rel-89e9833614` ghi `decision: FAIL`, `action: override-promoted`, kèm reason + ticket — tức là ai cũng thấy đây là lần cố ý đi ngược gate, không phải gate PASS.
+  Override nên được kiểm soát thế nào: (1) chỉ các đường override **có tên** trong `allowed_overrides` (code từ chối tên lạ, reason/ticket rỗng — có test); (2) bắt buộc reason + ticket sự cố và ghi audit append-only; (3) nên thêm **người phê duyệt thứ hai** khác người chạy lệnh (four-eyes) và giới hạn ai được dùng; (4) override nên **có hạn**: tự tạo việc theo dõi/rollback sau N giờ, và gắn cảnh báo cost/latency ngay khi promote; (5) override không được bỏ qua check an toàn cứng (json_valid, tool_error) — chỉ nên cho phép vượt check "kinh doanh" như cost.
+- **Rollback:** `python src/run.py rollback --to-version 2 --reason "v3-hotfix (logix-pro) làm p95 x1.75 và cost x16.8 trên production; quay về v2 đã qua gate" --ticket INC-2612` → `rel-77a3c9ebfa`, **2.1 giây** (đo bằng thời gian lệnh, gồm cả mirror nhãn lên Langfuse). Từ lúc override (15:27:09) tới khi production về v2 (15:27:23): **14 giây**.
+  Cần gì: version đích (v2) còn trong registry với digest khớp file, lý do + ticket. Vì sao nhanh hơn rollback code: rollback chỉ **dời nhãn** `production` từ v3 sang v2 trong registry — không build, không chạy CI, không deploy lại, không eval lại; v2 là artifact bất biến đã được gate PASS và đã chạy production trước đó, nên biết chắc nó là gì. Rollback code phải revert commit → chờ CI → build → deploy, mất hàng chục phút và có thể kéo theo thay đổi khác.
+- **Phòng ngừa:**
+  - Giữ check tương đối cho cost/latency (đã chứng minh là thứ duy nhất bắt được lỗi này); cân nhắc thêm ngưỡng tuyệt đối về **ngân sách** (ví dụ cost/ticket ≤ $0.0005) để cả khi baseline tăng dần cũng không trôi.
+  - Đổi `model` là thay đổi rủi ro cao: bắt buộc PR + reviewer, commit message phải nêu tác động cost/latency dự kiến.
+  - Branch protection: check `eval-gate` là **required** để PR đỏ không merge được (hiện tại fork chưa bật, GitHub chỉ cảnh báo).
+  - Override cần người phê duyệt thứ hai và tự động nhắc rollback nếu metric production vượt ngưỡng sau override; dashboard Langfuse lọc theo `version` + cảnh báo cost/latency theo version để phát hiện ngay sau promote.
+- Link PR có check `eval-gate` đỏ: https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/pull/2 (run [`48952199037`](https://github.com/jpack1/K5-Track2-DAY26-NguyenNgocToan-2A202603405-LLMOps-AgentOps-Release-Observability/actions/runs/48952199037): baseline v2 vs candidate v3-hotfix → FAIL, exit 1).
 
 ## 7. Bonus (bỏ trống nếu không làm)
 
