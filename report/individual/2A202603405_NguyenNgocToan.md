@@ -152,14 +152,29 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 - Lỗi đã gặp (log đã che key), nguyên nhân, cách xử lý:
   - CP1, Langfuse `401 Invalid credentials` khi `auth_check()`: dòng key trong `.env` bị lặp tên biến (`LANGFUSE_PUBLIC_KEY=LANGFUSE_PUBLIC_KEY="..."`) nên giá trị đọc ra sai. Sửa lại `.env` đúng dạng `KEY=value` thì xác thực thành công.
   - CP1, Gemini `429 RESOURCE_EXHAUSTED` (free tier: 5 request/phút/model): một lần chạy script tốn ~7 request, chạy lại liên tiếp ngay sau lần thành công thì bị chặn. Các trace lỗi `81b2b757…`, `25bdf2eb…`, `4dcb048a…` (14:58:56–14:59:09) là từ các lần chạy lại này, không dùng làm bằng chứng. Cách xử lý: chỉ dùng lần chạy thành công 14:57–14:58; nếu cần chạy lại thì chờ ≥ 1 phút.
+  - CP3: `eval --bundle release/bundles/v1.yaml --limit 10` mặc định ghi report vào `eval-v1-417e8368.json` — **trùng tên** với report baseline đầy đủ ở CP2 và sẽ ghi đè nó. Xử lý: dùng `--out submission/reports/eval-v1-limit10.json`.
+  - CP4: PR #1 không chạy workflow `pull_request` vì repo là **fork** của repo đề — GitHub tắt Actions trên fork tới khi bấm "I understand my workflows… enable" trong tab Actions. Trong lúc chờ tôi chạy `workflow_dispatch` (run `48951584879`, v1 vs v2 PASS); sau khi bật Actions thì đóng/mở lại PR để kích hoạt run `pull_request`. Hệ quả phụ: run PR chạy sau khi đã commit registry promote nên so v2 với v2 — đã ghi rõ ở mục CP4, và ở CP5 tôi mở PR trước khi release.
+  - `git push` treo vì Git Credential Manager chờ cửa sổ đăng nhập; xử lý bằng credential helper của GitHub CLI (`git -c credential.helper='!gh auth git-credential' push`).
+  - Ảnh Langfuse ở tab Metadata có dòng `scope.attributes.public_key`; tôi chỉ lưu vùng ảnh phía trên dòng đó để không lộ key.
   - API `GET /api/public/traces` của Langfuse Cloud trả `410` (v3 API đã bị gỡ ngày 16/11/2026) → dùng `GET /api/public/v2/observations` để kiểm tra attribute của span.
 
 ## 9. Tự đánh giá
 
 - Điểm tự chấm theo `RUBRIC.md` (C1–C6, bonus):
-- Điều bạn học được nhiều nhất:
+
+| Tiêu chí | Tự chấm | Ghi chú |
+|---|---:|---|
+| C1 — Trace ADK | 10/10 | Đủ 4 trace + ảnh; giải thích `run_async` dẫn trace `5a3962b3…` vs `5efae7ef…` |
+| C2 — Release unit, baseline | 15/15 | Test digest pass; report v1 + 20 trace có version; field yếu nhất priority, 2 trace T012/T002 |
+| C3 — Eval gate | 24/25 | Test công khai + 7 test biên tự viết pass; test ẩn có thể có trường hợp tôi chưa nghĩ tới |
+| C4 — Candidate, phát hành | 19/20 | v2 PASS, audit paused → promoted, PR xanh; trừ nhẹ vì run `pull_request` của PR so v2-v2 (run v1-v2 là `workflow_dispatch`) |
+| C5 — Sự cố hotfix | 20/20 | BLOCKED, override có reason + ticket, rollback về v2; nguyên nhân gốc có diff + check hỏng + 2 trace; trả lời câu ngưỡng tuyệt đối bằng số |
+| C6 — Báo cáo, nộp bài | 9/10 | Cần tự nộp link LMS; link trace cần đăng nhập project (đã có ảnh thay thế) |
+| B1 / B2 | 5/5 · 5/5 | Test tự viết, kiểm chứng test B1 fail với router bốc thăm lại |
+
+- Điều bạn học được nhiều nhất: "điểm cao hơn" không có nghĩa là "được phép phát hành". Trong bài của tôi có ba lần số liệu đẹp nhưng không được cho qua: v1 trên 10 ticket đạt 73.3% (> 70%) → INCONCLUSIVE vì mẫu nhỏ; v2 với judge chưa chấm đủ đạt 94.1% → PAUSED; hotfix `logix-pro` tăng score 90 → 93.3% nhưng chậm ×1.75, đắt ×16.8 → FAIL. Gate phải trả lời "đủ bằng chứng chưa và có tệ hơn bản đang chạy ở bất kỳ chiều nào không", và chỉ có check **tương đối với baseline** mới bắt được lỗi hotfix. Thứ hai, rollback bằng dời nhãn trên version bất biến chỉ mất 2.1 giây — nhờ digest và registry chứ không nhờ code.
 
 ## 10. Tài liệu tham khảo
 
 - Tài liệu đã dùng: Langfuse Cookbook "Observability for Google ADK"; slide Day26 §4 (OTel GenAI & Langfuse).
-- Công cụ AI đã dùng, dùng cho phần nào: Claude Code — đọc đề, gợi ý code TODO 2–7 của CP1 (tra chữ ký API ADK/Langfuse trong thư viện đã cài), chạy script, chụp ảnh trace Langfuse và soạn nháp mục CP1 của báo cáo; tôi đã đối chiếu lại với trace của mình.
+- Công cụ AI đã dùng, dùng cho phần nào: Claude Code — đọc đề; gợi ý code CP1 (TODO 2–7), `compute_digest`, `decide`, `decide_and_record`, `canary.py`, `drift.py` và các test tự viết; thiết kế `v2.yaml`; chạy các lệnh CLI, mở PR, chụp ảnh Langfuse/GitHub và soạn nháp báo cáo. Mọi số liệu trong báo cáo lấy từ report JSON, audit log và trace của chính tôi; tôi đã đối chiếu lại.
