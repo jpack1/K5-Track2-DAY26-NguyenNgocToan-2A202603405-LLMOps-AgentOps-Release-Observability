@@ -58,10 +58,19 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 
 ## 4. CP3 — Eval gate
 
-- Lần INCONCLUSIVE: lệnh, kết quả, lý do:
-- Lần thử với bundle `scratch/`: lệnh, kết quả, check nào hỏng/đạt:
-- INCONCLUSIVE khác FAIL thế nào, vì sao không được coi là PASS:
-- Vì sao `score_drop` so với baseline:
+`decide` cài đúng 3 bước của docstring: (1) kiểm bằng chứng cho **cả** baseline và candidate (đủ 7 metric và khác `None`, `n >= 15`, `judge_coverage >= 0.9`, baseline p95 và cost > 0) — thiếu bất kỳ điều gì → INCONCLUSIVE và dừng, nên INCONCLUSIVE luôn được ưu tiên hơn FAIL; (2) đủ bằng chứng thì tính **đủ cả 5 check** bằng `check()`; (3) mỗi check hỏng thêm một dòng vào `reasons` → FAIL, không có → PASS. Ngoài test công khai, tôi viết `tests/test_my_gate.py` (7 test biên: tụt 5 điểm nhưng vẫn "cao" → FAIL; tụt đúng 2 điểm → PASS; INCONCLUSIVE thắng FAIL; metric thiếu/None; coverage baseline thấp; cost baseline = 0; đủ 5 check và 5 lý do). `pytest -q -k gate`: 10 passed.
+
+- Lần INCONCLUSIVE ([log](../../submission/evidence/cp3-gate-inconclusive.txt)):
+  - Lệnh: `eval --bundle release/bundles/v1.yaml --limit 10 --out submission/reports/eval-v1-limit10.json`, rồi `gate --baseline submission/reports/eval-v1-417e8368.json --candidate submission/reports/eval-v1-limit10.json`.
+  - Kết quả: **INCONCLUSIVE** (exit 2), lý do `candidate: n=10 < min_samples=15`; không check chất lượng nào được tính.
+  - Đáng chú ý: trên 10 ticket đầu, v1 đạt score **73.3%** — *cao hơn* baseline đầy đủ 70.0% (priority 50%, escalate 70%). Đây chính là bản v1, không cải thiện gì; con số "đẹp hơn" chỉ là do mẫu nhỏ. Nếu gate chỉ so điểm thì đã PASS nhầm.
+- Lần thử với bundle `scratch/` ([log](../../submission/evidence/cp3-gate-scratch.txt)):
+  - `scratch/v1-temp.yaml` = bản sao v1, chỉ đổi `temperature` 0.2 → 0.9 (`diff`: trường pinned khác duy nhất là `params`; digest `sha256:a20cae0b039ee835`).
+  - Lệnh: `eval --bundle scratch/v1-temp.yaml`, rồi `gate --baseline submission/reports/eval-v1-417e8368.json --candidate submission/reports/eval-v1-temp-a20cae0b.json`.
+  - Kết quả: **FAIL** (exit 1). Đạt: `json_valid_rate` 0.95 ≥ 0.95, `tool_error_rate` 0 ≤ 0.05, `p95_latency_ratio` 1.0087 ≤ 1.3, `cost_ratio` 1.0 ≤ 2.0. Hỏng: **`score_drop` = 0.0667 > 0.02** (score 70.0% → 63.3%: category 95 → 90%, priority 55 → 50%, escalate 60 → 50%).
+  - Giải thích: temperature cao làm model "đoán" ngẫu nhiên hơn ở cả 3 field, trong khi định dạng JSON, tool, latency, cost gần như không đổi — đúng kiểu thay đổi "nhỏ lúc 23h" mà chỉ check tương đối mới bắt được.
+- INCONCLUSIVE khác FAIL thế nào, vì sao không được coi là PASS: FAIL = *đã đủ bằng chứng* và bằng chứng cho thấy candidate vi phạm policy → chặn. INCONCLUSIVE = *chưa đủ bằng chứng để kết luận* (mẫu nhỏ, judge chưa chấm đủ, thiếu metric, baseline không dùng được) — candidate có thể tốt hoặc tệ. Coi INCONCLUSIVE là PASS nghĩa là "không biết thì cho qua": ví dụ trên, 10 ticket cho score 73.3% trông như cải thiện nhưng thực tế là cùng một bundle 70%. Hướng xử lý đúng là **tạm dừng** (thu thêm mẫu / chờ judge) rồi chạy lại, không promote — trong CI cả exit 1 và 2 đều chặn merge.
+- Vì sao `score_drop` so với baseline: ngưỡng tuyệt đối (ví dụ "score ≥ 60%") chỉ hỏi "bản này có tệ hẳn không", nên bản v1-temp 63.3% vẫn lọt dù đã tụt 6.7 điểm so với production. Câu hỏi đúng khi phát hành là "bản này có **tệ hơn bản đang chạy** không". So với baseline (version đang giữ nhãn production, đo trên **cùng bộ ticket `ds-36ada41118`**) loại bỏ độ khó của dataset khỏi phép so, và tự động "nâng chuẩn" theo production: mỗi lần production tốt lên, mốc so cũng tốt lên.
 
 ## 5. CP4 — Candidate và phát hành
 
