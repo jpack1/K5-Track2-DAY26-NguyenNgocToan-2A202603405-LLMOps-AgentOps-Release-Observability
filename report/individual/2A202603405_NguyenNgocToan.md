@@ -137,7 +137,10 @@ Link (cần đăng nhập project, hoặc xem ảnh): [Ex1](https://jp.cloud.lan
 
 ## 7. Bonus (bỏ trống nếu không làm)
 
-- B1 — Canary: test bạn tự viết kiểm tra điều gì; vì sao hash ổn định theo session_id vẫn chưa đủ:
+- B1 — Canary (`src/lab/canary.py`, `tests/test_my_canary.py` — 5 passed):
+  - Cài đặt: `assign` chỉ quyết định cohort **một lần** cho session mới (`canary` nếu chưa abort và `bucket < canary_percent`), lưu vào `assignments`, các lượt sau trả lại cohort cũ; `abort` đặt `aborted = True`, `canary_percent = 0` và trả danh sách session đang ở canary (sắp xếp) để drain.
+  - Test tự viết kiểm tra: (1) tăng 5% → 25% → 50% không session đang mở nào đổi cohort; (2) giảm 50% → 0% session canary đang mở vẫn ở canary; (3) session mới theo đúng tỉ lệ hiện tại; (4) abort trả đúng danh sách canary để drain, session mới đi stable, session canary cũ giữ cohort tới khi đóng, và `set_percent` sau abort không mở lại canary; (5) `end_session` giải phóng assignment. Tôi đã kiểm chứng test (1) và (2) **fail** khi thay `assign` bằng router "bốc thăm lại mỗi lượt".
+  - Vì sao hash ổn định theo `session_id` vẫn chưa đủ: hash chỉ cố định **bucket** (0..99) của session, còn quyết định là `bucket < tỉ lệ hiện tại` — nếu đánh giá lại mỗi lượt thì khi tăng tỉ lệ, mọi session có bucket nằm giữa tỉ lệ cũ và mới bị chuyển bundle giữa chừng. Số liệu của tôi với 200 session: ở 5% có 10 session canary; tăng lên 25% thì router đánh giá lại sẽ chuyển **40 ticket đang mở** từ stable sang canary giữa hội thoại (giảm tỉ lệ/abort thì ngược lại), còn StickyRouter chuyển **0**. Ticket nhiều lượt đổi bundle giữa chừng nghĩa là prompt/tool đổi giữa hội thoại, trace của một ticket trộn hai version và analyzer canary không so được cohort sạch.
 - B2 — Drift: PSI, mức cảnh báo, metric production trên dữ liệu cao điểm thay đổi thế nào, ngưỡng cảnh báo đề xuất:
 
 ## 8. Khó khăn và cách xử lý
