@@ -63,8 +63,41 @@ def decide_and_record(*, release_id: str, gate_result: dict, candidate, baseline
        stage = "production"; override = dict override (nếu có) hoặc None;
        production_version_after = version đang giữ nhãn production SAU khi xử lý xong.
     """
-    # TODO CP4: hoàn thành hàm này.
-    raise NotImplementedError("TODO CP4: decide_and_record")
+    if override is not None:
+        allowed = policy.get("allowed_overrides") or []
+        if override.get("name") not in allowed:
+            raise ValueError(f"Override '{override.get('name')}' không nằm trong allowed_overrides {allowed}")
+        for key in ("reason", "ticket"):
+            val = override.get(key)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"Override cần '{key}' là chuỗi không rỗng")
+
+    entry = registry.register(candidate)
+    decision = gate_result["decision"]
+    if decision == "PASS":
+        action = "promoted"
+    elif override is not None:
+        action = "override-promoted"
+    else:
+        action = "blocked" if decision == "FAIL" else "paused"
+
+    if action in ("promoted", "override-promoted"):
+        why = f"{action} {release_id}"
+        if action == "override-promoted":
+            why += f" ({override['name']}: {override['reason']} / {override['ticket']})"
+        registry.set_label(entry["version"], "production", reason=why)
+
+    record = {
+        "release_id": release_id, "timestamp": now(), "actor": actor, "stage": "production",
+        "decision": decision, "action": action,
+        "candidate_version": entry["version"], "candidate_digest": candidate.digest,
+        "baseline_version": baseline_entry["version"], "baseline_digest": baseline_entry["digest"],
+        "policy_version": policy["policy_version"], "dataset_version": dataset_version, "evidence": evidence,
+        "override": dict(override) if override is not None else None,
+        "production_version_after": registry.by_label("production")["version"],
+    }
+    append_audit(audit_path, record)
+    return record
 
 
 # ---------------------------------------------------------------------------
